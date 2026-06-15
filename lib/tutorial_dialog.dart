@@ -9,101 +9,179 @@ const Color _softPink = Color(0xFFF8BBD0);
 const Color _deepPink = Color(0xFFC2185B);
 
 // ── Key สำหรับ SharedPreferences ──
-const String _kTutorialSeen = 'tutorial_seen_v1';
+const String _kTutorialSeen = 'tutorial_seen_v5'; // อัปเดตเพื่อให้โชว์หน้าเทสต์ใหม่
 
 // ── ข้อมูลแต่ละสไลด์ ──
 class _TutorialStep {
-  final IconData icon;
-  final Color iconColor;
-  final Color iconBg;
+  final String? imagePath; 
+  final IconData? icon;
+  final Color? iconColor;
+  final Color? iconBg;
+  final Widget? customWidget; // 🚨 เพิ่มตัวแปรสำหรับใส่ UI จำลอง
   final String title;
   final String description;
 
   const _TutorialStep({
-    required this.icon,
-    required this.iconColor,
-    required this.iconBg,
+    this.imagePath,
+    this.icon,
+    this.iconColor,
+    this.iconBg,
+    this.customWidget,
     required this.title,
     required this.description,
   });
 }
 
-const List<_TutorialStep> _steps = [
+// 🚨 ── สร้าง Widget ช่องค้นหาจำลอง (กดไม่ได้ โชว์อย่างเดียว) ──
+class _MockSearchBar extends StatelessWidget {
+  const _MockSearchBar();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 50,
+      margin: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(25),
+        boxShadow: [
+          BoxShadow(
+            color: _pink.withOpacity(0.2),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          const SizedBox(width: 20),
+          Text(
+            "ค้นหาสถานที่...",
+            style: TextStyle(color: Colors.pink[200], fontSize: 15),
+          ),
+          const Spacer(),
+          const Icon(Icons.search_rounded, color: _pink),
+          const SizedBox(width: 15),
+        ],
+      ),
+    );
+  }
+}
+
+// 🚨 ── Tutorial สำหรับ "สมาชิก (Member)" ──
+const List<_TutorialStep> _memberSteps = [
   _TutorialStep(
-    icon: Icons.wc_rounded,
+    imagePath: 'assets/icons/toilet-paper-icon.png', 
+    icon: Icons.map_rounded,
     iconColor: Colors.white,
     iconBg: _pink,
     title: "ยินดีต้อนรับสู่ Ton ni! 🎉",
-    description:
-        "แอปช่วยค้นหาห้องน้ำสาธารณะใกล้คุณได้อย่างง่ายดาย\nมาดูวิธีใช้งานปุ่มต่าง ๆ กันเลยค่ะ",
+    description: "แอปช่วยค้นหาสิ่งอำนวยความสะดวกใกล้ตัวคุณ\nไม่ว่าจะเป็นห้องน้ำ ถังขยะ ตู้กดน้ำ หรือร้านซักผ้า\nมาดูวิธีใช้งานกันเลยค่ะ",
   ),
   _TutorialStep(
-    icon: Icons.search_rounded,
-    iconColor: _pink,
-    iconBg: _lightPink,
+    imagePath: 'assets/icons/menu_type.png', 
+    icon: Icons.touch_app_rounded, iconColor: _deepPink, iconBg: _lightPink, 
+    title: "🏷️ ตัวกรองหมวดหมู่",
+    description: "ใต้ช่องค้นหา จะมีปุ่มตัวกรองหมวดหมู่\nสามารถกดเลือกเปิด/ปิดการแสดงผลแต่ละประเภทบนแผนที่\nพร้อมกันหลายอันได้อย่างอิสระค่ะ",
+  ),
+  _TutorialStep(
+    customWidget: _MockSearchBar(), // 🚨 เรียกใช้ช่องค้นหาจำลองแทนรูปภาพ
     title: "🔍 ช่องค้นหาสถานที่",
-    description:
-        "พิมพ์ชื่อสถานที่ที่ต้องการ แล้วกดปุ่มแว่นขยาย\nหรือกด Enter เพื่อให้แผนที่เลื่อนไปยังสถานที่นั้นได้เลยค่ะ",
+    description: "พิมพ์ชื่อสถานที่ที่ต้องการ แล้วกดปุ่มแว่นขยาย\nเพื่อให้แผนที่เลื่อนไปยังสถานที่นั้นได้อย่างรวดเร็วค่ะ",
   ),
   _TutorialStep(
-    icon: Icons.layers_rounded,
-    iconColor: Colors.white,
-    iconBg: Color(0xFF5C6BC0),
-    title: "🗺️ ปุ่มเปลี่ยนประเภทแผนที่",
-    description:
-        "กดปุ่มนี้เพื่อสลับระหว่าง\n• แผนที่ปกติ (Normal)\n• แผนที่ดาวเทียม (Satellite/Hybrid)\nเลือกแบบที่มองง่ายที่สุดสำหรับคุณค่ะ",
+    imagePath: 'assets/icons/zoomin_zoomout.png', 
+    icon: Icons.zoom_in_rounded, iconColor: _deepPink, iconBg: _lightPink,
+    title: "🔍 การซูมแผนที่",
+    description: "กดปุ่ม + และ - ที่มุมขวาล่างของจอ\nหรือใช้สองนิ้วกางและหุบบนหน้าจอเพื่อซูมดูแผนที่แบบชัดๆ ค่ะ",
   ),
   _TutorialStep(
-    icon: Icons.add_location_alt_rounded,
+    icon: Icons.my_location_rounded, iconColor: _deepPink, iconBg: _lightPink,
+    title: "📍 ตำแหน่งปัจจุบัน",
+    description: "หากเลื่อนแผนที่ไปไกล สามารถกดปุ่ม 'เป้าเล็ง'\nเพื่อให้แผนที่เด้งกลับมาหาตำแหน่งที่คุณอยู่ปัจจุบันได้ทันทีค่ะ",
+  ),
+  _TutorialStep(
+    icon: Icons.add_location_alt_rounded, iconColor: Colors.white, iconBg: _pink,
+    title: "📍 ปุ่มเพิ่มจุดสังเกต",
+    description: "หากพบจุดบริการใหม่ สามารถกดเพื่อปักหมุดได้!\nเลื่อนเป้าหมายไปยังจุดที่ต้องการแล้วกด \"เล็งตรงนี้!\"",
+  ),
+  _TutorialStep(
+    imagePath: 'assets/icons/pined.png', 
+    icon: Icons.location_on_rounded, iconColor: Colors.white, iconBg: Color(0xFF26A69A),
+    title: "📍 สีของหมุดบอกอะไร?",
+    description: "สีหมุดจะแยกตามประเภทการใช้งานและสถานะ:\nเช่น 🩵 สีฟ้า (ห้องน้ำ) 💛 สีเหลือง (ถังขยะ)\nส่วน 🔴 หมุดแดง คือมีผู้แจ้งชำรุด/ปิดซ่อมแซมค่ะ",
+  ),
+  _TutorialStep(
+    icon: Icons.layers_rounded, iconColor: _deepPink, iconBg: _lightPink, 
+    title: "🗺️ การปรับมุมมอง",
+    description: "กดปุ่ม 'แผ่นซ้อน' ที่ด้านล่าง\nเพื่อสลับประเภทแผนที่ระหว่างแบบปกติและแบบดาวเทียม\nให้เหมาะกับการใช้งานของคุณค่ะ",
+  ),
+  _TutorialStep(
+    icon: Icons.person_rounded, iconColor: Colors.white, iconBg: Color(0xFF5C6BC0),
+    title: "👤 ตั้งค่าโปรไฟล์",
+    description: "กดไอคอน 'รูปคน' บนแถบด้านบนสุด\nเพื่อแก้ไขชื่อโปรไฟล์ของคุณให้เพื่อนๆ เห็นตอนที่คุณเพิ่มหมุดค่ะ",
+  ),
+];
+
+// 🚨 ── Tutorial สำหรับ "ผู้เยี่ยมชม (Guest)" ──
+const List<_TutorialStep> _guestSteps = [
+  _TutorialStep(
+    imagePath: 'assets/icons/toilet-paper-icon.png', 
+    icon: Icons.map_rounded,
     iconColor: Colors.white,
     iconBg: _pink,
-    title: "📍 ปุ่มปักหมุดห้องน้ำใหม่",
-    description:
-        "กดปุ่มนี้เพื่อเพิ่มห้องน้ำที่คุณรู้จักลงในแผนที่!\nแผนที่จะเข้าสู่โหมดเล็ง — เลื่อนแผนที่ไปยังจุดที่ต้องการ\nแล้วกด \"เล็งตรงนี้!\" เพื่อกรอกรายละเอียดค่ะ",
+    title: "สวัสดีผู้เยี่ยมชม! 🗺️", 
+    description: "แอปช่วยค้นหาสิ่งอำนวยความสะดวกใกล้ตัวคุณ\nมาดูวิธีใช้งานเบื้องต้นกันเลยค่ะ\n(หากต้องการปักหมุดหรือรีวิว กรุณาเข้าสู่ระบบนะคะ)",
   ),
   _TutorialStep(
-    icon: Icons.my_location_rounded,
-    iconColor: _pink,
-    iconBg: _lightPink,
-    title: "📡 ปุ่มตำแหน่งของฉัน",
-    description:
-        "กดปุ่มนี้เพื่อให้แผนที่กลับมาโฟกัสที่ตำแหน่งปัจจุบันของคุณได้ทันที\nสะดวกมากเมื่อคุณเลื่อนแผนที่ออกไปไกลค่ะ",
+    imagePath: 'assets/icons/menu_type.png', 
+    icon: Icons.touch_app_rounded, iconColor: _deepPink, iconBg: _lightPink, 
+    title: "🏷️ ตัวกรองหมวดหมู่",
+    description: "ใต้ช่องค้นหา จะมีปุ่มตัวกรองหมวดหมู่\nสามารถกดเลือกเปิด/ปิดการแสดงผลแต่ละประเภทบนแผนที่\nพร้อมกันหลายอันได้อย่างอิสระค่ะ",
   ),
   _TutorialStep(
-    icon: Icons.person_rounded,
-    iconColor: Colors.white,
-    iconBg: Color(0xFF26A69A),
-    title: "👤 ปุ่มโปรไฟล์",
-    description:
-        "กดเพื่อดูและแก้ไขข้อมูลส่วนตัวของคุณ\nรวมถึงดูรายการห้องน้ำที่คุณเคยปักหมุดไว้ได้ค่ะ",
+    customWidget: _MockSearchBar(), // 🚨 เรียกใช้ช่องค้นหาจำลองแทนรูปภาพ
+    title: "🔍 ช่องค้นหาสถานที่",
+    description: "พิมพ์ชื่อสถานที่ที่ต้องการ แล้วกดปุ่มแว่นขยาย\nเพื่อให้แผนที่เลื่อนไปยังสถานที่นั้นได้อย่างรวดเร็วค่ะ",
   ),
   _TutorialStep(
-    icon: Icons.location_on_rounded,
-    iconColor: Colors.white,
-    iconBg: Colors.green,
-    title: "🚻 หมุดบนแผนที่",
-    description:
-        "• 🟢 หมุดเขียว = ห้องน้ำฟรี\n• 🟠 หมุดส้ม = ห้องน้ำเสียเงิน\n• 🔴 หมุดแดง = ชำรุด/ปิดซ่อม\n\nแตะที่หมุดเพื่อดูรายละเอียด ให้คะแนน และนำทางได้เลยค่ะ",
+    imagePath: 'assets/icons/zoomin_zoomout.png', 
+    icon: Icons.zoom_in_rounded, iconColor: _deepPink, iconBg: _lightPink,
+    title: "🔍 การซูมแผนที่",
+    description: "กดปุ่ม + และ - ที่มุมขวาล่างของจอ\nหรือใช้สองนิ้วกางและหุบบนหน้าจอเพื่อซูมดูแผนที่แบบชัดๆ ค่ะ",
+  ),
+  _TutorialStep(
+    icon: Icons.my_location_rounded, iconColor: _deepPink, iconBg: _lightPink,
+    title: "📍 ตำแหน่งปัจจุบัน",
+    description: "หากเลื่อนแผนที่ไปไกล สามารถกดปุ่ม 'เป้าเล็ง'\nเพื่อให้แผนที่เด้งกลับมาหาตำแหน่งที่คุณอยู่ปัจจุบันได้ทันทีค่ะ",
+  ),
+  _TutorialStep(
+    imagePath: 'assets/icons/pined.png', 
+    icon: Icons.location_on_rounded, iconColor: Colors.white, iconBg: Color(0xFF26A69A),
+    title: "📍 สีของหมุดบอกอะไร?",
+    description: "สีหมุดจะแยกตามประเภทการใช้งานและสถานะ:\nเช่น 🩵 สีฟ้า (ห้องน้ำ) 💛 สีเหลือง (ถังขยะ)\nส่วน 🔴 หมุดแดง คือมีผู้แจ้งชำรุด/ปิดซ่อมแซมค่ะ",
+  ),
+  _TutorialStep(
+    icon: Icons.layers_rounded, iconColor: _deepPink, iconBg: _lightPink, 
+    title: "🗺️ การปรับมุมมอง",
+    description: "กดปุ่ม 'แผ่นซ้อน' ที่ด้านล่าง\nเพื่อสลับประเภทแผนที่ระหว่างแบบปกติและแบบดาวเทียม\nให้เหมาะกับการใช้งานของคุณค่ะ",
   ),
 ];
 
 
 /// จะแสดง Dialog เฉพาะครั้งแรกที่ผู้ใช้เปิดแอป
-/// เรียกใช้ฟังก์ชันนี้ใน initState ของ HomePage
 Future<void> showTutorialIfNeeded(BuildContext context) async {
   final prefs = await SharedPreferences.getInstance();
   
-  // 1. ดึง UID ของผู้ใช้ปัจจุบัน (ถ้าเป็น Guest จะใช้คำว่า 'guest')
   final user = FirebaseAuth.instance.currentUser;
+  final bool isGuest = user == null; 
   final String uid = user?.uid ?? 'guest';
   
-  // 2. เอา UID มาต่อท้าย Key เพื่อให้จำแยกกันแต่ละบัญชี!
   final String prefsKey = '${_kTutorialSeen}_$uid';
 
   final bool alreadySeen = prefs.getBool(prefsKey) ?? false; 
   if (alreadySeen) return; 
 
-  // รอให้ Widget build เสร็จก่อน
   await Future.delayed(Duration.zero);
 
   if (!context.mounted) return;
@@ -111,16 +189,19 @@ Future<void> showTutorialIfNeeded(BuildContext context) async {
   await showDialog(
     context: context,
     barrierDismissible: false,
-    // ส่ง Key เฉพาะตัวของคนนั้นเข้าไปให้ Dialog ใช้
-    builder: (ctx) => _TutorialDialog(prefsKey: prefsKey), 
+    builder: (ctx) => _TutorialDialog(
+      prefsKey: prefsKey, 
+      isGuest: isGuest, 
+    ), 
   );
 }
 
 // ── Widget Dialog หลัก ──
 class _TutorialDialog extends StatefulWidget {
-  final String prefsKey; // เพิ่มตัวแปรรับ Key
+  final String prefsKey; 
+  final bool isGuest; 
   
-  const _TutorialDialog({super.key, required this.prefsKey});
+  const _TutorialDialog({super.key, required this.prefsKey, required this.isGuest});
 
   @override
   State<_TutorialDialog> createState() => _TutorialDialogState();
@@ -129,16 +210,23 @@ class _TutorialDialog extends StatefulWidget {
 class _TutorialDialogState extends State<_TutorialDialog> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
+  
+  late final List<_TutorialStep> _currentSteps;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentSteps = widget.isGuest ? _guestSteps : _memberSteps;
+  }
 
   Future<void> _markSeenAndClose() async {
     final prefs = await SharedPreferences.getInstance();
-    // บันทึกความจำลงใน Key เฉพาะของคนคนนั้น
     await prefs.setBool(widget.prefsKey, true); 
     if (mounted) Navigator.of(context).pop();
   }
 
   void _nextPage() {
-    if (_currentPage < _steps.length - 1) {
+    if (_currentPage < _currentSteps.length - 1) {
       _pageController.nextPage(
         duration: const Duration(milliseconds: 350),
         curve: Curves.easeInOut,
@@ -156,7 +244,7 @@ class _TutorialDialogState extends State<_TutorialDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final bool isLastPage = _currentPage == _steps.length - 1;
+    final bool isLastPage = _currentPage == _currentSteps.length - 1;
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
@@ -184,7 +272,7 @@ class _TutorialDialogState extends State<_TutorialDialog> {
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
-                    "วิธีใช้งาน Ton ni",
+                    "วิธีใช้งาน Hero Map",
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 16,
@@ -192,13 +280,11 @@ class _TutorialDialogState extends State<_TutorialDialog> {
                     ),
                   ),
                 ),
-                // ปุ่มข้าม (ข้ามทั้งหมด)
                 TextButton(
                   onPressed: _markSeenAndClose,
                   style: TextButton.styleFrom(
                     foregroundColor: Colors.white70,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
@@ -213,35 +299,39 @@ class _TutorialDialogState extends State<_TutorialDialog> {
 
           // ── PageView เนื้อหา ──
           SizedBox(
-            height: 330,
+            height: 340, 
             child: PageView.builder(
               controller: _pageController,
-              itemCount: _steps.length,
+              itemCount: _currentSteps.length,
               onPageChanged: (i) => setState(() => _currentPage = i),
               itemBuilder: (ctx, index) {
-                final step = _steps[index];
+                final step = _currentSteps[index];
                 return Padding(
-                  padding: const EdgeInsets.fromLTRB(28, 28, 28, 12),
+                  padding: const EdgeInsets.fromLTRB(28, 24, 28, 12),
                   child: Column(
                     children: [
-                      // ── ไอคอน ──
-                      Container(
-                        width: 72,
-                        height: 72,
-                        decoration: BoxDecoration(
-                          color: step.iconBg,
-                          borderRadius: BorderRadius.circular(22),
-                          boxShadow: [
-                            BoxShadow(
-                              color: step.iconBg.withOpacity(0.35),
-                              blurRadius: 14,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: Icon(step.icon, color: step.iconColor, size: 36),
-                      ),
-                      const SizedBox(height: 18),
+                      // ── เลือกว่าจะโชว์อะไร (UI จำลอง / รูป / ไอคอน) ──
+                      if (step.customWidget != null)
+                        Container(
+                          height: 100,
+                          alignment: Alignment.center,
+                          child: step.customWidget!,
+                        )
+                      else if (step.imagePath != null && step.imagePath!.isNotEmpty)
+                        Container(
+                          height: 100, 
+                          width: double.infinity,
+                          alignment: Alignment.center,
+                          child: Image.asset(
+                            step.imagePath!,
+                            fit: BoxFit.contain,
+                            errorBuilder: (context, error, stackTrace) => _buildFallbackIcon(step),
+                          ),
+                        )
+                      else
+                        _buildFallbackIcon(step),
+                        
+                      const SizedBox(height: 20),
 
                       // ── ชื่อสไลด์ ──
                       Text(
@@ -275,7 +365,7 @@ class _TutorialDialogState extends State<_TutorialDialog> {
           // ── Dot Indicators ──
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(_steps.length, (i) {
+            children: List.generate(_currentSteps.length, (i) {
               final bool active = i == _currentPage;
               return AnimatedContainer(
                 duration: const Duration(milliseconds: 250),
@@ -297,7 +387,6 @@ class _TutorialDialogState extends State<_TutorialDialog> {
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
             child: Row(
               children: [
-                // ── ปุ่มย้อนกลับ (ซ้าย) ──
                 if (_currentPage > 0)
                   Expanded(
                     child: OutlinedButton(
@@ -321,7 +410,6 @@ class _TutorialDialogState extends State<_TutorialDialog> {
 
                 if (_currentPage > 0) const SizedBox(width: 12),
 
-                // ── ปุ่มถัดไป / เริ่มใช้งาน (ขวา) ──
                 Expanded(
                   flex: 2,
                   child: DecoratedBox(
@@ -350,7 +438,7 @@ class _TutorialDialogState extends State<_TutorialDialog> {
                         padding: const EdgeInsets.symmetric(vertical: 13),
                       ),
                       child: Text(
-                        isLastPage ? "🎉 เริ่มใช้งานเลย!" : "ถัดไป  ▶",
+                        isLastPage ? "🎉 เข้าใจแล้ว!" : "ถัดไป  ▶",
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 15,
@@ -363,25 +451,28 @@ class _TutorialDialogState extends State<_TutorialDialog> {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
 
-          // ── ปุ่ม "ไม่ต้องแสดงอีก" ──
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: GestureDetector(
-              onTap: _markSeenAndClose,
-              child: Text(
-                "✓ เข้าใจแล้ว ไม่ต้องแสดงอีก",
-                style: TextStyle(
-                  fontSize: 13,
-                  color: Colors.grey[400],
-                  decoration: TextDecoration.underline,
-                  decorationColor: Colors.grey[400],
-                ),
-              ),
-            ),
+  Widget _buildFallbackIcon(_TutorialStep step) {
+    return Container(
+      width: 72,
+      height: 72,
+      alignment: Alignment.center, // จัดให้อยู่ตรงกลาง
+      decoration: BoxDecoration(
+        color: step.iconBg ?? _pink,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: (step.iconBg ?? _pink).withOpacity(0.35),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
+      child: Icon(step.icon ?? Icons.info_outline_rounded, color: step.iconColor ?? Colors.white, size: 36),
     );
   }
 }

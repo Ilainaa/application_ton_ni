@@ -1216,7 +1216,7 @@ class _HomePageState extends State<HomePage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text("Hero Map", style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+                              const Text("Ton ni", style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
                               Text(isGuest ? "Guest" : (user?.displayName ?? "Anonymous"), style: const TextStyle(color: Colors.white70, fontSize: 12)),
                             ],
                           ),
