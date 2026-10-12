@@ -46,6 +46,7 @@ dependencies:
   firebase_storage: ^13.0.6
   google_sign_in: ^6.2.1
   url_launcher: ^6.3.2
+  google_fonts: ^8.2.1
 
 dev_dependencies:
   flutter_test:

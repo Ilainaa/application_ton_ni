@@ -1,7 +1,8 @@
-//backup 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'constants.dart';
 import 'login_page.dart';
 import 'home_page.dart';
 
@@ -16,7 +17,10 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final baseTextTheme = Theme.of(context).textTheme;
+
     return MaterialApp(
+      title: 'Ton ni',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -26,7 +30,7 @@ class MyApp extends StatelessWidget {
           secondary: const Color(0xFFF48FB1),
           surface: const Color(0xFFFFF0F5),
         ),
-        fontFamily: 'Kanit', // ถ้ามีฟอนต์ Kanit ในโปรเจกต์
+        textTheme: GoogleFonts.kanitTextTheme(baseTextTheme),
         scaffoldBackgroundColor: const Color(0xFFFFF0F5),
         appBarTheme: const AppBarTheme(
           backgroundColor: Color(0xFFE91E8C),
@@ -51,28 +55,24 @@ class MyApp extends StatelessWidget {
       home: StreamBuilder<User?>(
         stream: FirebaseAuth.instance.authStateChanges(),
         builder: (context, snapshot) {
-          // ระหว่างรอโหลด ให้โชว์หน้าว่างๆ ไปก่อน
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
+              body: Center(child: CircularProgressIndicator(color: Color(0xFFE91E8C))),
             );
           }
 
-          // ถ้ามีข้อมูลผู้ใช้ล็อกอินเข้ามา
           if (snapshot.hasData) {
             final user = snapshot.data!;
-            final isAdmin = user.email == 'admintoilet0012@gmail.com';
+            final isAdmin = checkIsAdmin(user);
 
-            // 🚨 ด่านตรวจความปลอดภัย: ต้องยืนยันอีเมลแล้ว หรือเป็น Admin เท่านั้นถึงจะเข้าได้
+            // ความปลอดภัย: ต้องยืนยันอีเมลแล้ว หรือเป็น Admin ถึงจะเข้าหน้า Home ได้
             if (user.emailVerified || isAdmin) {
               return const HomePage();
             } else {
-              // ถ้าล็อกอินสำเร็จ แต่ "ยังไม่ยืนยันอีเมล" ให้บล็อกไว้หน้า Login เหมือนเดิม (แก้บั๊กจอกะพริบ)
               return const LoginPage();
             }
           }
 
-          // ถ้าไม่มีข้อมูล (ยังไม่ล็อกอิน) หรือกด Logout ออกมา
           return const LoginPage();
         },
       ),

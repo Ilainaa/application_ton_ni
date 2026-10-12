@@ -53,7 +53,7 @@ class AdminPage extends StatelessWidget {
         ),
         body: TabBarView(
           children: [
-            _buildPointManager(), // 🚨 เปลี่ยนชื่อฟังก์ชันให้ครอบคลุม
+            _buildPointManager(),
             _buildReportManager(),
           ],
         ),
@@ -61,10 +61,9 @@ class AdminPage extends StatelessWidget {
     );
   }
 
-  // ── แท็บ 1: จัดการหมุด (เปลี่ยนจาก toilets เป็น points) ──
+  // ── แท็บ 1: จัดการหมุด ──
   Widget _buildPointManager() {
     return StreamBuilder(
-      // 🚨 เปลี่ยน collection เป็น 'points'
       stream: FirebaseFirestore.instance.collection('points').snapshots(),
       builder: (context, AsyncSnapshot<QuerySnapshot> snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
@@ -87,7 +86,7 @@ class AdminPage extends StatelessWidget {
 
             String status = data['status'] ?? 'pending';
             bool isBroken = data['isBroken'] ?? false;
-            String category = data['category'] ?? 'ห้องน้ำ'; // 🚨 ดึงประเภทมาโชว์
+            String category = data['category'] ?? 'ห้องน้ำ';
 
             Color cardColor;
             String statusLabel;
@@ -118,7 +117,7 @@ class AdminPage extends StatelessWidget {
                 borderRadius: BorderRadius.circular(20),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.pink.withOpacity(0.08),
+                    color: Colors.pink.withValues(alpha: 0.08),
                     blurRadius: 12,
                     offset: const Offset(0, 4),
                   ),
@@ -131,42 +130,52 @@ class AdminPage extends StatelessWidget {
                     // รูปภาพ
                     ClipRRect(
                       borderRadius: BorderRadius.circular(14),
-                      child: data['imageUrl'] != null
+                      child: data['imageUrl'] != null &&
+                              (data['imageUrl'] as String).isNotEmpty
                           ? Image.network(
                               data['imageUrl'],
                               width: 64,
                               height: 64,
                               fit: BoxFit.cover,
+                              errorBuilder: (context, error, stackTrace) =>
+                                  Container(
+                                width: 64,
+                                height: 64,
+                                color: _lightPink,
+                                child: const Icon(
+                                  Icons.broken_image_rounded,
+                                  color: _deepPink,
+                                  size: 28,
+                                ),
+                              ),
                             )
                           : Container(
                               width: 64,
                               height: 64,
                               color: _lightPink,
-                              child: const Icon(Icons.image_not_supported_rounded,
-                                  color: _pink),
+                              child: const Icon(
+                                Icons.image_not_supported_rounded,
+                                color: _pink,
+                                size: 28,
+                              ),
                             ),
                     ),
                     const SizedBox(width: 14),
 
-                    // ข้อความ
+                    // ข้อมูล
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            data['description'] != "" && data['description'] != null
-                                ? data['description']
-                                : 'ไม่มีคำอธิบาย',
+                            data['name'] ?? 'ไม่มีชื่อจุด',
                             style: const TextStyle(
                               fontWeight: FontWeight.w700,
-                              fontSize: 14,
-                              color: Color(0xFF3A003A),
+                              fontSize: 15,
+                              color: Color(0xFF4A0020),
                             ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
                           ),
-                          const SizedBox(height: 4),
-                          // 🚨 เพิ่มการแสดงผลประเภทของหมุด
+                          const SizedBox(height: 2),
                           Text(
                             "ประเภท: $category",
                             style: const TextStyle(
@@ -209,19 +218,21 @@ class AdminPage extends StatelessWidget {
                             color: Colors.green,
                             bgColor: const Color(0xFFE8F5E9),
                             onTap: () async => await FirebaseFirestore.instance
-                                .collection('points') // 🚨 เปลี่ยนเป็น points
+                                .collection('points')
                                 .doc(doc.id)
                                 .update({'status': 'approved', 'isBroken': false}),
                           ),
                         if (status == 'approved')
                           _actionBtn(
-                            icon: isBroken ? Icons.build_rounded : Icons.warning_rounded,
+                            icon: isBroken
+                                ? Icons.build_rounded
+                                : Icons.warning_rounded,
                             color: isBroken ? Colors.blue : Colors.orange,
                             bgColor: isBroken
                                 ? const Color(0xFFE3F2FD)
                                 : const Color(0xFFFFF3E0),
                             onTap: () async => await FirebaseFirestore.instance
-                                .collection('points') // 🚨 เปลี่ยนเป็น points
+                                .collection('points')
                                 .doc(doc.id)
                                 .update({'isBroken': !isBroken}),
                           ),
@@ -231,7 +242,7 @@ class AdminPage extends StatelessWidget {
                           color: _deepPink,
                           bgColor: _lightPink,
                           onTap: () => FirebaseFirestore.instance
-                              .collection('points') // 🚨 เปลี่ยนเป็น points
+                              .collection('points')
                               .doc(doc.id)
                               .delete(),
                         ),
@@ -271,6 +282,7 @@ class AdminPage extends StatelessWidget {
           itemBuilder: (context, index) {
             var doc = snapshot.data!.docs[index];
             var data = doc.data() as Map<String, dynamic>;
+            final String toiletId = data['toiletId']?.toString() ?? '';
 
             return Container(
               margin: const EdgeInsets.only(bottom: 12),
@@ -280,7 +292,7 @@ class AdminPage extends StatelessWidget {
                 border: Border.all(color: _softPink, width: 1.5),
                 boxShadow: [
                   BoxShadow(
-                    color: _lightPink.withOpacity(0.6),
+                    color: _lightPink.withValues(alpha: 0.6),
                     blurRadius: 12,
                     offset: const Offset(0, 4),
                   ),
@@ -334,8 +346,7 @@ class AdminPage extends StatelessWidget {
                               const SizedBox(width: 4),
                               Flexible(
                                 child: Text(
-                                  // 🚨 เปลี่ยนคำนำหน้าให้สอดคล้องกับทุกหมวดหมู่
-                                  "รหัสหมุด: ${data['toiletId'] ?? '-'}",
+                                  "รหัสหมุด: ${toiletId.isNotEmpty ? toiletId : '-'}",
                                   style: TextStyle(
                                       fontSize: 11, color: Colors.grey[500]),
                                   overflow: TextOverflow.ellipsis,
@@ -347,14 +358,62 @@ class AdminPage extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    _actionBtn(
-                      icon: Icons.check_rounded,
-                      color: Colors.green,
-                      bgColor: const Color(0xFFE8F5E9),
-                      onTap: () => FirebaseFirestore.instance
-                          .collection('reports')
-                          .doc(doc.id)
-                          .delete(),
+                    Column(
+                      children: [
+                        // ปุ่ม 1: ยืนยันชำรุด (ปรับหมุดเป็น isBroken: true)
+                        Tooltip(
+                          message: "ยืนยันว่าชำรุด",
+                          child: _actionBtn(
+                            icon: Icons.warning_rounded,
+                            color: Colors.orange[800]!,
+                            bgColor: const Color(0xFFFFF3E0),
+                            onTap: () async {
+                              if (toiletId.isNotEmpty) {
+                                await FirebaseFirestore.instance
+                                    .collection('points')
+                                    .doc(toiletId)
+                                    .update({'isBroken': true});
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        // ปุ่ม 2: ปกติ / ซ่อมแซมแล้ว (ตั้ง isBroken: false และลบรายงาน)
+                        Tooltip(
+                          message: "แก้ไขแล้ว/ปกติ (ลบรายงาน)",
+                          child: _actionBtn(
+                            icon: Icons.check_rounded,
+                            color: Colors.green,
+                            bgColor: const Color(0xFFE8F5E9),
+                            onTap: () async {
+                              if (toiletId.isNotEmpty) {
+                                await FirebaseFirestore.instance
+                                    .collection('points')
+                                    .doc(toiletId)
+                                    .update({'isBroken': false});
+                              }
+                              await FirebaseFirestore.instance
+                                  .collection('reports')
+                                  .doc(doc.id)
+                                  .delete();
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        // ปุ่ม 3: ลบรายงาน
+                        Tooltip(
+                          message: "ลบรายงานนี้",
+                          child: _actionBtn(
+                            icon: Icons.delete_outline_rounded,
+                            color: _deepPink,
+                            bgColor: _lightPink,
+                            onTap: () async => await FirebaseFirestore.instance
+                                .collection('reports')
+                                .doc(doc.id)
+                                .delete(),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

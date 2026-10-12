@@ -9,9 +9,9 @@ import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'admin_page.dart';
+import 'constants.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'login_page.dart';
 import 'tutorial_dialog.dart';
 
 // ── รายการหมวดหมู่ทั้งหมด ──
@@ -49,9 +49,12 @@ class _HomePageState extends State<HomePage> {
   bool _isPinningMode = false;
   LatLng _currentMapCenter = const LatLng(13.764953, 100.538316);
 
-  // 🚨 เปลี่ยนมาเก็บค่าตัวกรองเป็น Set เพื่อรองรับการเลือกหลายอันพร้อมกัน (Multi-select)
-  // เริ่มต้นให้เลือกเปิดไว้ทั้งหมดทุกหมวดหมู่
+  // ตัวกรองแบบ Multi-select (เริ่มต้นเลือกทั้งหมด)
   Set<String> _selectedFilters = {'ห้องน้ำ', 'ถังขยะ', 'ตู้กดน้ำ', 'ร้านซักผ้า'};
+
+  // แคชเอกสารหมุดที่ดึงมาจาก Firestore ไว้ใน Memory เพื่อกรองทันที ไม่รั่วไหล Listener
+  List<QueryDocumentSnapshot> _rawPointDocs = [];
+  StreamSubscription<QuerySnapshot>? _pointsSubscription;
 
   static const CameraPosition _defaultLocation = CameraPosition(
     target: LatLng(13.764953, 100.538316),
@@ -67,6 +70,15 @@ class _HomePageState extends State<HomePage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       showTutorialIfNeeded(context);
     });
+  }
+
+  @override
+  void dispose() {
+    _pointsSubscription?.cancel();
+    _searchController.dispose();
+    _nameController.dispose();
+    _descController.dispose();
+    super.dispose();
   }
 
   Future<void> _determinePosition() async {
@@ -123,14 +135,22 @@ class _HomePageState extends State<HomePage> {
     final Uri googleMapsUrl = Uri.parse(
       'https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving',
     );
-    if (await canLaunchUrl(googleMapsUrl)) {
-      await launchUrl(googleMapsUrl, mode: LaunchMode.externalApplication);
-    } else {
-      _showSnackBar("ไม่สามารถเปิดระบบนำทางได้ครับ", isError: true);
+    try {
+      if (await canLaunchUrl(googleMapsUrl)) {
+        await launchUrl(googleMapsUrl, mode: LaunchMode.externalApplication);
+      } else {
+        final bool launched = await launchUrl(googleMapsUrl);
+        if (!launched) {
+          _showSnackBar("ไม่สามารถเปิดระบบนำทางได้ค่ะ", isError: true);
+        }
+      }
+    } catch (e) {
+      _showSnackBar("ไม่สามารถเปิดระบบนำทางได้ค่ะ: $e", isError: true);
     }
   }
 
   void _showSnackBar(String msg, {bool isError = false, bool isSuccess = false}) {
+    if (!mounted) return;
     Color bg = isError ? _deepPink : (isSuccess ? Colors.green : _pink);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -143,9 +163,10 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// เปิด StreamSubscription เพียงครั้งเดียว ป้องกัน Memory & Listener leak
   void _listenToApprovedPoints() {
     final user = FirebaseAuth.instance.currentUser;
-    final isAdmin = user?.email == 'admintoilet0012@gmail.com';
+    final isAdmin = checkIsAdmin(user);
 
     Query query = FirebaseFirestore.instance.collection('points');
 
@@ -153,72 +174,75 @@ class _HomePageState extends State<HomePage> {
       query = query.where('status', isEqualTo: 'approved');
     }
 
-    query.snapshots().listen((snapshot) {
-      Set<Marker> newMarkers = {};
-      for (var doc in snapshot.docs) {
-        var data = doc.data() as Map<String, dynamic>;
-        String category = data['category'] ?? 'ห้องน้ำ';
-
-        // 🚨 ปรับเงื่อนไขตรวจสอบตัวกรองแบบใหม่: ถ้าหมวดหมู่ของหมุดไม่ได้ถูกเลือกไว้ใน _selectedFilters ให้ข้ามไปเลย
-        if (!_selectedFilters.contains(category)) {
-          continue;
-        }
-
-        LatLng position = LatLng(data['latitude'], data['longitude']);
-        String status = data['status'] ?? 'pending';
-        bool isFree = data['isFree'] ?? true;
-        bool isBroken = data['isBroken'] ?? false;
-
-        String titleText;
-        double pinColor;
-
-        if (status == 'pending') {
-          titleText = '⏳ รอตรวจสอบ';
-          pinColor = BitmapDescriptor.hueGreen;
-        } else if (isBroken) {
-          titleText = '❌ ชำรุด / ปิดซ่อมแซม';
-          pinColor = BitmapDescriptor.hueRed;
-        } else {
-          titleText = '✅ พร้อมใช้งาน';
-          if (category == 'ห้องน้ำ') {
-            pinColor = BitmapDescriptor.hueCyan;
-          } else if (category == 'ถังขยะ') {
-            pinColor = BitmapDescriptor.hueYellow;
-          } else if (category == 'ตู้กดน้ำ') {
-            pinColor = BitmapDescriptor.hueViolet;
-          } else if (category == 'ร้านซักผ้า') {
-            pinColor = BitmapDescriptor.hueRose;
-          } else {
-            pinColor = BitmapDescriptor.hueBlue;
-          }
-        }
-
-        newMarkers.add(
-          Marker(
-            markerId: MarkerId(doc.id),
-            position: position,
-            onTap: () => _showPointDetails(doc.id, data),
-            icon: BitmapDescriptor.defaultMarkerWithHue(pinColor),
-          ),
-        );
-      }
-
-      if (mounted) {
-        setState(() {
-          _markers.clear();
-          _markers.addAll(newMarkers);
-        });
-      }
+    _pointsSubscription?.cancel();
+    _pointsSubscription = query.snapshots().listen((snapshot) {
+      _rawPointDocs = snapshot.docs;
+      _updateMarkers();
     });
+  }
+
+  /// กรองหมุดจากหน่วยความจำตาม _selectedFilters โดยไม่ต้องยิง Query ใหม่
+  void _updateMarkers() {
+    Set<Marker> newMarkers = {};
+    for (var doc in _rawPointDocs) {
+      var data = doc.data() as Map<String, dynamic>;
+      String category = data['category'] ?? 'ห้องน้ำ';
+
+      if (!_selectedFilters.contains(category)) {
+        continue;
+      }
+
+      LatLng position = LatLng(data['latitude'], data['longitude']);
+      String status = data['status'] ?? 'pending';
+      bool isBroken = data['isBroken'] ?? false;
+
+      double pinColor;
+
+      if (status == 'pending') {
+        pinColor = BitmapDescriptor.hueGreen;
+      } else if (isBroken) {
+        pinColor = BitmapDescriptor.hueRed;
+      } else {
+        if (category == 'ห้องน้ำ') {
+          pinColor = BitmapDescriptor.hueCyan;
+        } else if (category == 'ถังขยะ') {
+          pinColor = BitmapDescriptor.hueYellow;
+        } else if (category == 'ตู้กดน้ำ') {
+          pinColor = BitmapDescriptor.hueViolet;
+        } else if (category == 'ร้านซักผ้า') {
+          pinColor = BitmapDescriptor.hueRose;
+        } else {
+          pinColor = BitmapDescriptor.hueBlue;
+        }
+      }
+
+      newMarkers.add(
+        Marker(
+          markerId: MarkerId(doc.id),
+          position: position,
+          onTap: () => _showPointDetails(doc.id, data),
+          icon: BitmapDescriptor.defaultMarkerWithHue(pinColor),
+        ),
+      );
+    }
+
+    if (mounted) {
+      setState(() {
+        _markers.clear();
+        _markers.addAll(newMarkers);
+      });
+    }
   }
 
   void _showPointDetails(String docId, Map<String, dynamic> data) {
     String category = data['category'] ?? 'ห้องน้ำ';
     bool isFree = data['isFree'] ?? true;
     bool isBroken = data['isBroken'] ?? false;
-    
+
     Map<String, dynamic> getMap(String key) {
-      return (data[key] != null && data[key] is Map) ? Map<String, dynamic>.from(data[key]) : {};
+      return (data[key] != null && data[key] is Map)
+          ? Map<String, dynamic>.from(data[key])
+          : {};
     }
 
     final currentUser = FirebaseAuth.instance.currentUser;
@@ -227,11 +251,17 @@ class _HomePageState extends State<HomePage> {
     Map<String, dynamic> ratings = getMap('ratings');
 
     String catLabel = '';
-    if (category == 'ห้องน้ำ') catLabel = '🚻 ห้องน้ำ';
-    else if (category == 'ถังขยะ') catLabel = '🗑️ ถังขยะ';
-    else if (category == 'ตู้กดน้ำ') catLabel = '💧 ตู้กดน้ำ';
-    else if (category == 'ร้านซักผ้า') catLabel = '🧺 ร้านซักผ้า';
-    else catLabel = '📍 $category';
+    if (category == 'ห้องน้ำ') {
+      catLabel = '🚻 ห้องน้ำ';
+    } else if (category == 'ถังขยะ') {
+      catLabel = '🗑️ ถังขยะ';
+    } else if (category == 'ตู้กดน้ำ') {
+      catLabel = '💧 ตู้กดน้ำ';
+    } else if (category == 'ร้านซักผ้า') {
+      catLabel = '🧺 ร้านซักผ้า';
+    } else {
+      catLabel = '📍 $category';
+    }
 
     String statusLabel = '';
     Color statusBgColor = Colors.white;
@@ -270,7 +300,9 @@ class _HomePageState extends State<HomePage> {
             int totalVotes = ratings.length;
             if (totalVotes > 0) {
               double sum = 0;
-              ratings.values.forEach((val) => sum += (val as num).toDouble());
+              for (var val in ratings.values) {
+                sum += (val as num).toDouble();
+              }
               avgRating = sum / totalVotes;
             }
             int myCurrentRating = ratings[myUid] ?? 0;
@@ -278,12 +310,9 @@ class _HomePageState extends State<HomePage> {
             return Container(
               decoration: const BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
               ),
-              padding: EdgeInsets.only(
-                left: 24, right: 24, top: 20,
-                bottom: MediaQuery.of(context).viewInsets.bottom + 32,
-              ),
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 30),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -291,7 +320,8 @@ class _HomePageState extends State<HomePage> {
                   children: [
                     Center(
                       child: Container(
-                        width: 44, height: 5,
+                        width: 44,
+                        height: 5,
                         margin: const EdgeInsets.only(bottom: 18),
                         decoration: BoxDecoration(
                           color: _softPink,
@@ -300,12 +330,34 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ),
 
-                    if (data['imageUrl'] != null) ...[
+                    if (data['imageUrl'] != null &&
+                        (data['imageUrl'] as String).isNotEmpty) ...[
                       ClipRRect(
                         borderRadius: BorderRadius.circular(18),
                         child: Image.network(
                           data['imageUrl'],
-                          width: double.infinity, height: 200, fit: BoxFit.cover,
+                          width: double.infinity,
+                          height: 200,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) => Container(
+                            width: double.infinity,
+                            height: 200,
+                            decoration: BoxDecoration(
+                              color: _lightPink,
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            child: const Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.broken_image_rounded, color: _deepPink, size: 48),
+                                SizedBox(height: 8),
+                                Text(
+                                  "ไม่สามารถโหลดรูปภาพได้",
+                                  style: TextStyle(color: _deepPink, fontSize: 13),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -318,52 +370,39 @@ class _HomePageState extends State<HomePage> {
                         Flexible(
                           child: Wrap(
                             spacing: 8,
-                            runSpacing: 8,
+                            runSpacing: 6,
                             children: [
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                                 decoration: BoxDecoration(
                                   color: _lightPink,
-                                  borderRadius: BorderRadius.circular(20),
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
-                                child: Text(
-                                  catLabel,
-                                  style: const TextStyle(
-                                    fontSize: 14, fontWeight: FontWeight.w700,
-                                    color: _deepPink,
-                                  ),
-                                ),
+                                child: Text(catLabel,
+                                    style: const TextStyle(fontWeight: FontWeight.bold, color: _deepPink, fontSize: 14)),
                               ),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                                 decoration: BoxDecoration(
                                   color: statusBgColor,
-                                  borderRadius: BorderRadius.circular(20),
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
-                                child: Text(
-                                  statusLabel,
-                                  style: TextStyle(
-                                    fontSize: 14, fontWeight: FontWeight.w700,
-                                    color: statusTextColor,
-                                  ),
-                                ),
+                                child: Text(statusLabel,
+                                    style: TextStyle(fontWeight: FontWeight.bold, color: statusTextColor, fontSize: 14)),
                               ),
                             ],
                           ),
                         ),
-                        Container(
-                          margin: const EdgeInsets.only(left: 8),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.star_rounded, color: Colors.amber, size: 26),
-                              const SizedBox(width: 4),
-                              Text(
-                                "${avgRating.toStringAsFixed(1)} ($totalVotes)",
-                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                              ),
-                            ],
-                          ),
+                        Row(
+                          children: [
+                            const Icon(Icons.star_rounded, color: Colors.amber, size: 24),
+                            const SizedBox(width: 4),
+                            Text(
+                              avgRating.toStringAsFixed(1),
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                            ),
+                            Text(" ($totalVotes)", style: TextStyle(color: Colors.grey[500], fontSize: 12)),
+                          ],
                         ),
                       ],
                     ),
@@ -373,7 +412,7 @@ class _HomePageState extends State<HomePage> {
                       _infoRow(Icons.wc_rounded, _pink, "สไตล์: ${data['toiletStyle'] ?? 'ไม่ระบุ'}"),
                       if (!isFree && data['paymentMethod'] != null) ...[
                         const SizedBox(height: 8),
-                        _infoRow(Icons.payment_rounded, Colors.green, "รับชำrate: ${data['paymentMethod']}"),
+                        _infoRow(Icons.payment_rounded, Colors.green, "รับชำระ: ${data['paymentMethod']}"),
                       ],
                     ] else if (category == 'ถังขยะ') ...[
                       _infoRow(Icons.place_rounded, _pink, "ตำแหน่ง: ${data['trashLocation'] ?? 'ไม่ระบุ'}"),
@@ -388,7 +427,8 @@ class _HomePageState extends State<HomePage> {
                     ),
                     const SizedBox(height: 10),
                     Wrap(
-                      spacing: 8, runSpacing: 6,
+                      spacing: 8,
+                      runSpacing: 6,
                       children: [
                         if (category == 'ห้องน้ำ') ...[
                           if (getMap('amenities')['hasTissue'] == true) _amenityChip("🧻 ทิชชู่"),
@@ -417,7 +457,7 @@ class _HomePageState extends State<HomePage> {
                       style: TextStyle(fontSize: 15, color: Colors.grey[700]),
                     ),
                     const SizedBox(height: 16),
-                    Divider(color: _lightPink, thickness: 1.5),
+                    const Divider(color: _lightPink, thickness: 1.5),
                     const SizedBox(height: 12),
 
                     if (!isGuest) ...[
@@ -439,7 +479,8 @@ class _HomePageState extends State<HomePage> {
                             },
                             child: Icon(
                               starValue <= myCurrentRating ? Icons.star_rounded : Icons.star_border_rounded,
-                              color: Colors.amber, size: 38,
+                              color: Colors.amber,
+                              size: 38,
                             ),
                           );
                         }),
@@ -448,10 +489,10 @@ class _HomePageState extends State<HomePage> {
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(color: _lightPink, borderRadius: BorderRadius.circular(14)),
-                        child: Row(
+                        child: const Row(
                           children: [
-                            const Icon(Icons.lock_rounded, color: _pink, size: 18),
-                            const SizedBox(width: 8),
+                            Icon(Icons.lock_rounded, color: _pink, size: 18),
+                            SizedBox(width: 8),
                             Flexible(
                               child: Text(
                                 "เข้าสู่ระบบแบบสมาชิกเพื่อร่วมให้คะแนน",
@@ -470,7 +511,8 @@ class _HomePageState extends State<HomePage> {
                         icon: const Icon(Icons.directions_rounded, color: Colors.white, size: 24),
                         label: const Text("นำทางไปที่นี่", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.blueAccent, foregroundColor: Colors.white,
+                          backgroundColor: Colors.blueAccent,
+                          foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         ),
@@ -494,16 +536,18 @@ class _HomePageState extends State<HomePage> {
                           side: const BorderSide(color: _softPink, width: 1.5),
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                          backgroundColor: _lightPink.withOpacity(0.3),
+                          backgroundColor: _lightPink.withValues(alpha: 0.3),
                         ),
                         onPressed: () {
                           if (isGuest) {
                             showDialog(
                               context: context,
                               builder: (ctx) => _buildPinkDialog(
-                                ctx, title: "🔒 แจ้งเตือน",
+                                ctx,
+                                title: "🔒 แจ้งเตือน",
                                 content: "ฟังก์ชันนี้สงวนไว้สำหรับสมาชิกค่ะ\nกรุณาเข้าสู่ระบบเพื่อร่วมรายงานปัญหา",
-                                onConfirm: () => Navigator.pop(ctx), confirmLabel: "ตกลง",
+                                onConfirm: () => Navigator.pop(ctx),
+                                confirmLabel: "ตกลง",
                               ),
                             );
                           } else {
@@ -575,7 +619,8 @@ class _HomePageState extends State<HomePage> {
         ElevatedButton(
           onPressed: onConfirm,
           style: ElevatedButton.styleFrom(
-            backgroundColor: _pink, foregroundColor: Colors.white,
+            backgroundColor: _pink,
+            foregroundColor: Colors.white,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
           child: Text(confirmLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -614,12 +659,14 @@ class _HomePageState extends State<HomePage> {
                   Text("พบปัญหาอะไรเกี่ยวกับจุดนี้คะ?", style: TextStyle(color: Colors.grey[700])),
                   const SizedBox(height: 12),
                   TextField(
-                    controller: reportController, maxLines: 3,
+                    controller: reportController,
+                    maxLines: 3,
                     style: const TextStyle(color: Color(0xFF4A0020)),
                     decoration: InputDecoration(
                       hintText: "เช่น ชำรุด, สกปรกมาก, ปิดถาวร...",
-                      hintStyle: TextStyle(color: Colors.grey[400]), filled: true,
-                      fillColor: _lightPink.withOpacity(0.4),
+                      hintStyle: TextStyle(color: Colors.grey[400]),
+                      filled: true,
+                      fillColor: _lightPink.withValues(alpha: 0.4),
                       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: _softPink)),
                       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: _pink, width: 2)),
                     ),
@@ -635,7 +682,8 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _pink, foregroundColor: Colors.white,
+                    backgroundColor: _pink,
+                    foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                   onPressed: isSubmitting
@@ -648,6 +696,7 @@ class _HomePageState extends State<HomePage> {
                           setDialogState(() => isSubmitting = true);
                           final user = FirebaseAuth.instance.currentUser;
                           try {
+                            // ส่งรายงานไปยังคอลเลกชัน reports เท่านั้น (ไม่เปลี่ยน isBroken ทันที เพื่อรอแอดมินตรวจ)
                             await FirebaseFirestore.instance.collection('reports').add({
                               'toiletId': pointId,
                               'reason': reportController.text.trim(),
@@ -657,11 +706,9 @@ class _HomePageState extends State<HomePage> {
                               'status': 'pending',
                             });
 
-                            await FirebaseFirestore.instance.collection('points').doc(pointId).update({
-                              'isBroken': true,
-                            });
+                            if (!context.mounted) return;
                             Navigator.pop(context);
-                            _showSnackBar("✅ ขอบคุณที่ช่วยรายงานค่ะ แอดมินจะรีบตรวจสอบ!", isSuccess: true);
+                            _showSnackBar("✅ ขอบคุณที่ช่วยรายงานค่ะ แอดมินจะรีบตรวจสอบข้อมูล!", isSuccess: true);
                           } catch (e) {
                             setDialogState(() => isSubmitting = false);
                             _showSnackBar("❌ เกิดข้อผิดพลาด: $e", isError: true);
@@ -714,7 +761,8 @@ class _HomePageState extends State<HomePage> {
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: _pink, foregroundColor: Colors.white,
+                backgroundColor: _pink,
+                foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
               onPressed: () async {
@@ -722,6 +770,7 @@ class _HomePageState extends State<HomePage> {
                   await user?.updateDisplayName(_nameController.text);
                   await user?.reload();
                 }
+                if (!context.mounted) return;
                 setState(() => _myDescription = _descController.text);
                 Navigator.pop(context);
                 _showSnackBar("✅ บันทึกข้อมูลโปรไฟล์เรียบร้อยแล้ว!", isSuccess: true);
@@ -739,8 +788,11 @@ class _HomePageState extends State<HomePage> {
       controller: controller,
       style: const TextStyle(color: Color(0xFF4A0020)),
       decoration: InputDecoration(
-        labelText: label, labelStyle: TextStyle(color: Colors.pink[300]),
-        prefixIcon: Icon(icon, color: _pink), filled: true, fillColor: _lightPink.withOpacity(0.35),
+        labelText: label,
+        labelStyle: TextStyle(color: Colors.pink[300]),
+        prefixIcon: Icon(icon, color: _pink),
+        filled: true,
+        fillColor: _lightPink.withValues(alpha: 0.35),
         enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: _softPink)),
         focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: _pink, width: 2)),
       ),
@@ -749,7 +801,7 @@ class _HomePageState extends State<HomePage> {
 
   void _showAddToiletDialog() {
     TextEditingController detailController = TextEditingController();
-    String _newPinCategory = 'ห้องน้ำ';
+    String newPinCategory = 'ห้องน้ำ';
     int rating = 5;
     File? selectedImage;
     bool isUploading = false;
@@ -757,7 +809,9 @@ class _HomePageState extends State<HomePage> {
     bool isFree = true;
     String paymentMethod = 'เงินสด';
     String toiletStyle = 'ชักโครก';
-    bool hasTissue = false; bool hasBidet = false; bool hasSoap = false;
+    bool hasTissue = false;
+    bool hasBidet = false;
+    bool hasSoap = false;
 
     Map<String, bool> trashTypes = {'ขยะเปียก': false, 'ขยะทั่วไป': false, 'ขยะรีไซเคิล': false, 'ขยะอันตราย': false};
     String trashLocation = 'ในอาคาร';
@@ -766,8 +820,12 @@ class _HomePageState extends State<HomePage> {
     Map<String, bool> waterTypes = {'น้ำเย็น': false, 'น้ำอุณหภูมิห้อง': false, 'น้ำร้อน': false};
 
     Map<String, bool> laundryAmenities = {
-      'เครื่องซักผ้า': true, 'เครื่องอบผ้า': false, 'ตู้กดน้ำยา': false, 
-      'เครื่องแลกเหรียญ': false, 'อ่างล้างมือ': false, 'ที่นั่งรอ': false
+      'เครื่องซักผ้า': true,
+      'เครื่องอบผ้า': false,
+      'ตู้กดน้ำยา': false,
+      'เครื่องแลกเหรียญ': false,
+      'อ่างล้างมือ': false,
+      'ที่นั่งรอ': false,
     };
     String coolingSystem = 'พัดลม';
 
@@ -801,7 +859,7 @@ class _HomePageState extends State<HomePage> {
                       const SizedBox(height: 14),
 
                       DropdownButtonFormField<String>(
-                        value: _newPinCategory,
+                        initialValue: newPinCategory,
                         decoration: InputDecoration(
                           labelText: 'ประเภทจุดสังเกต',
                           prefixIcon: const Icon(Icons.category_rounded, color: _pink),
@@ -811,12 +869,14 @@ class _HomePageState extends State<HomePage> {
                           return DropdownMenuItem(value: val, child: Text(val));
                         }).toList(),
                         onChanged: (val) {
-                          if (val != null) setDialogState(() => _newPinCategory = val);
+                          if (val != null) {
+                            setDialogState(() => newPinCategory = val);
+                          }
                         },
                       ),
                       const SizedBox(height: 16),
 
-                      if (_newPinCategory == 'ห้องน้ำ') ...[
+                      if (newPinCategory == 'ห้องน้ำ') ...[
                         _sectionLabel("ประเภทห้องน้ำ"),
                         const SizedBox(height: 8),
                         Row(
@@ -829,46 +889,50 @@ class _HomePageState extends State<HomePage> {
                         const SizedBox(height: 10),
                         AnimatedSize(
                           duration: const Duration(milliseconds: 300),
-                          child: isFree ? const SizedBox.shrink() : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _sectionLabel("การชำระเงิน"),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 8, runSpacing: 6,
-                                children: ['เงินสด', 'สแกนจ่าย', 'ทั้งสองอย่าง'].map(
-                                  (m) => _choiceBtn(m, paymentMethod == m, () => setDialogState(() => paymentMethod = m))
-                                ).toList(),
-                              ),
-                              const SizedBox(height: 10),
-                            ],
-                          ),
+                          child: isFree
+                              ? const SizedBox.shrink()
+                              : Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    _sectionLabel("การชำระเงิน"),
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      children: ['เงินสด', 'สแกนจ่าย', 'ทั้งสองอย่าง'].map(
+                                        (m) => _choiceBtn(m, paymentMethod == m, () => setDialogState(() => paymentMethod = m)),
+                                      ).toList(),
+                                    ),
+                                    const SizedBox(height: 10),
+                                  ],
+                                ),
                         ),
                         _sectionLabel("สไตล์ห้องน้ำ"),
                         const SizedBox(height: 8),
                         Wrap(
                           spacing: 8,
                           children: ['ชักโครก', 'นั่งยอง'].map(
-                            (s) => _choiceBtn(s, toiletStyle == s, () => setDialogState(() => toiletStyle = s))
+                            (s) => _choiceBtn(s, toiletStyle == s, () => setDialogState(() => toiletStyle = s)),
                           ).toList(),
                         ),
                         const SizedBox(height: 10),
                         _sectionLabel("สิ่งอำนวยความสะดวก"),
                         const SizedBox(height: 8),
                         Wrap(
-                          spacing: 8, runSpacing: 6,
+                          spacing: 8,
+                          runSpacing: 6,
                           children: [
                             _filterChip("🧻 ทิชชู่", hasTissue, (v) => setDialogState(() => hasTissue = v)),
                             _filterChip("🚿 สายชำระ", hasBidet, (v) => setDialogState(() => hasBidet = v)),
                             _filterChip("🧼 สบู่", hasSoap, (v) => setDialogState(() => hasSoap = v)),
                           ],
                         ),
-                      ] 
-                      else if (_newPinCategory == 'ถังขยะ') ...[
+                      ] else if (newPinCategory == 'ถังขยะ') ...[
                         _sectionLabel("ประเภทขยะที่รองรับ"),
                         const SizedBox(height: 8),
                         Wrap(
-                          spacing: 8, runSpacing: 6,
+                          spacing: 8,
+                          runSpacing: 6,
                           children: trashTypes.keys.map((key) => _filterChip(key, trashTypes[key]!, (v) => setDialogState(() => trashTypes[key] = v))).toList(),
                         ),
                         const SizedBox(height: 10),
@@ -876,11 +940,13 @@ class _HomePageState extends State<HomePage> {
                         const SizedBox(height: 8),
                         Row(
                           children: ['ในอาคาร', 'กลางแจ้ง'].map(
-                            (l) => Padding(padding: const EdgeInsets.only(right: 8), child: _choiceBtn(l, trashLocation == l, () => setDialogState(() => trashLocation = l)))
+                            (l) => Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: _choiceBtn(l, trashLocation == l, () => setDialogState(() => trashLocation = l)),
+                            ),
                           ).toList(),
                         ),
-                      ]
-                      else if (_newPinCategory == 'ตู้กดน้ำ') ...[
+                      ] else if (newPinCategory == 'ตู้กดน้ำ') ...[
                         _sectionLabel("ค่าบริการ"),
                         const SizedBox(height: 8),
                         Row(
@@ -894,24 +960,26 @@ class _HomePageState extends State<HomePage> {
                         _sectionLabel("ประเภทน้ำที่มีให้บริการ"),
                         const SizedBox(height: 8),
                         Wrap(
-                          spacing: 8, runSpacing: 6,
+                          spacing: 8,
+                          runSpacing: 6,
                           children: waterTypes.keys.map((key) => _filterChip(key, waterTypes[key]!, (v) => setDialogState(() => waterTypes[key] = v))).toList(),
                         ),
-                      ]
-                      else if (_newPinCategory == 'ร้านซักผ้า') ...[
+                      ] else if (newPinCategory == 'ร้านซักผ้า') ...[
                         _sectionLabel("ระบบระบายอากาศ"),
                         const SizedBox(height: 8),
                         Wrap(
-                          spacing: 8, runSpacing: 6,
+                          spacing: 8,
+                          runSpacing: 6,
                           children: ['แอร์', 'พัดลม', 'ธรรมชาติ'].map(
-                            (c) => _choiceBtn(c, coolingSystem == c, () => setDialogState(() => coolingSystem = c))
+                            (c) => _choiceBtn(c, coolingSystem == c, () => setDialogState(() => coolingSystem = c)),
                           ).toList(),
                         ),
                         const SizedBox(height: 10),
                         _sectionLabel("สิ่งอำนวยความสะดวกในร้าน"),
                         const SizedBox(height: 8),
                         Wrap(
-                          spacing: 8, runSpacing: 6,
+                          spacing: 8,
+                          runSpacing: 6,
                           children: laundryAmenities.keys.map((key) => _filterChip(key, laundryAmenities[key]!, (v) => setDialogState(() => laundryAmenities[key] = v))).toList(),
                         ),
                       ],
@@ -932,11 +1000,14 @@ class _HomePageState extends State<HomePage> {
                       _sectionLabel("รายละเอียดเพิ่มเติม"),
                       const SizedBox(height: 8),
                       TextField(
-                        controller: detailController, maxLines: 2,
+                        controller: detailController,
+                        maxLines: 2,
                         style: const TextStyle(color: Color(0xFF4A0020)),
                         decoration: InputDecoration(
                           hintText: "เช่น อยู่ชั้น 1 ติดบันไดเลื่อน",
-                          hintStyle: TextStyle(color: Colors.grey[400]), filled: true, fillColor: _lightPink.withOpacity(0.35),
+                          hintStyle: TextStyle(color: Colors.grey[400]),
+                          filled: true,
+                          fillColor: _lightPink.withValues(alpha: 0.35),
                           enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: _softPink)),
                           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: _pink, width: 2)),
                         ),
@@ -964,12 +1035,16 @@ class _HomePageState extends State<HomePage> {
                                 onTap: () async {
                                   final picker = ImagePicker();
                                   final pickedFile = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
-                                  if (pickedFile != null) setDialogState(() => selectedImage = File(pickedFile.path));
+                                  if (pickedFile != null) {
+                                    setDialogState(() => selectedImage = File(pickedFile.path));
+                                  }
                                 },
                                 child: Container(
-                                  width: double.infinity, height: 100,
+                                  width: double.infinity,
+                                  height: 100,
                                   decoration: BoxDecoration(
-                                    color: _lightPink.withOpacity(0.5), borderRadius: BorderRadius.circular(14),
+                                    color: _lightPink.withValues(alpha: 0.5),
+                                    borderRadius: BorderRadius.circular(14),
                                     border: Border.all(color: _softPink, width: 1.5),
                                   ),
                                   child: const Column(
@@ -992,11 +1067,12 @@ class _HomePageState extends State<HomePage> {
                 if (!isUploading)
                   TextButton(
                     onPressed: () => Navigator.pop(context),
-                    child: Text("ยกเลิก", style: TextStyle(color: Colors.pink)),
+                    child: const Text("ยกเลิก", style: TextStyle(color: Colors.pink)),
                   ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _pink, foregroundColor: Colors.white,
+                    backgroundColor: _pink,
+                    foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                   ),
@@ -1017,7 +1093,7 @@ class _HomePageState extends State<HomePage> {
                             }
 
                             Map<String, dynamic> dataToSave = {
-                              'category': _newPinCategory,
+                              'category': newPinCategory,
                               'latitude': _currentMapCenter.latitude,
                               'longitude': _currentMapCenter.longitude,
                               'description': detailController.text,
@@ -1026,27 +1102,27 @@ class _HomePageState extends State<HomePage> {
                               'authorName': user?.displayName ?? 'Anonymous Hero',
                               'authorId': user?.uid,
                               'timestamp': FieldValue.serverTimestamp(),
-                              'ratings': { user?.uid ?? 'anonymous': rating },
+                              'ratings': {user?.uid ?? 'anonymous': rating},
                             };
 
-                            if (_newPinCategory == 'ห้องน้ำ') {
+                            if (newPinCategory == 'ห้องน้ำ') {
                               dataToSave.addAll({
                                 'isFree': isFree,
                                 'paymentMethod': isFree ? null : paymentMethod,
                                 'toiletStyle': toiletStyle,
                                 'amenities': {'hasTissue': hasTissue, 'hasBidet': hasBidet, 'hasSoap': hasSoap},
                               });
-                            } else if (_newPinCategory == 'ถังขยะ') {
+                            } else if (newPinCategory == 'ถังขยะ') {
                               dataToSave.addAll({
                                 'trashTypes': trashTypes,
                                 'trashLocation': trashLocation,
                               });
-                            } else if (_newPinCategory == 'ตู้กดน้ำ') {
+                            } else if (newPinCategory == 'ตู้กดน้ำ') {
                               dataToSave.addAll({
                                 'isFree': isWaterFree,
                                 'waterTypes': waterTypes,
                               });
-                            } else if (_newPinCategory == 'ร้านซักผ้า') {
+                            } else if (newPinCategory == 'ร้านซักผ้า') {
                               dataToSave.addAll({
                                 'laundryAmenities': laundryAmenities,
                                 'coolingSystem': coolingSystem,
@@ -1055,6 +1131,7 @@ class _HomePageState extends State<HomePage> {
 
                             await FirebaseFirestore.instance.collection('points').add(dataToSave);
 
+                            if (!context.mounted) return;
                             Navigator.pop(context);
                             setState(() => _isPinningMode = false);
                             _showSnackBar("✅ ส่งข้อมูลให้แอดมินตรวจสอบแล้วค่ะ!", isSuccess: true);
@@ -1086,10 +1163,10 @@ class _HomePageState extends State<HomePage> {
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
         decoration: BoxDecoration(
-          color: selected ? _pink : _lightPink.withOpacity(0.5),
+          color: selected ? _pink : _lightPink.withValues(alpha: 0.5),
           borderRadius: BorderRadius.circular(20),
-          boxShadow: selected ? [BoxShadow(color: _pink.withOpacity(0.3), blurRadius: 8, offset: const Offset(0, 3))] : [],
-          border: selected ? null : Border.all(color: _softPink, width: 1), // เพิ่มกรอบจางๆ เมื่อไม่ได้เลือก
+          boxShadow: selected ? [BoxShadow(color: _pink.withValues(alpha: 0.3), blurRadius: 8, offset: const Offset(0, 3))] : [],
+          border: selected ? null : Border.all(color: _softPink, width: 1),
         ),
         child: Text(
           label,
@@ -1106,9 +1183,9 @@ class _HomePageState extends State<HomePage> {
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: selected ? _pink : _lightPink.withOpacity(0.5),
+          color: selected ? _pink : _lightPink.withValues(alpha: 0.5),
           borderRadius: BorderRadius.circular(20),
-          boxShadow: selected ? [BoxShadow(color: _pink.withOpacity(0.3), blurRadius: 6, offset: const Offset(0, 2))] : [],
+          boxShadow: selected ? [BoxShadow(color: _pink.withValues(alpha: 0.3), blurRadius: 6, offset: const Offset(0, 2))] : [],
           border: selected ? null : Border.all(color: _softPink, width: 1),
         ),
         child: Row(
@@ -1126,10 +1203,12 @@ class _HomePageState extends State<HomePage> {
     return GestureDetector(
       onTap: onPressed,
       child: Container(
-        width: 58, height: 58,
+        width: 58,
+        height: 58,
         decoration: BoxDecoration(
-          color: Colors.white, borderRadius: BorderRadius.circular(18),
-          boxShadow: [BoxShadow(color: _pink.withOpacity(0.2), blurRadius: 14, offset: const Offset(0, 6))],
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [BoxShadow(color: _pink.withValues(alpha: 0.2), blurRadius: 14, offset: const Offset(0, 6))],
         ),
         child: Icon(icon, size: isBig ? 30 : 26, color: _pink),
       ),
@@ -1143,13 +1222,13 @@ class _HomePageState extends State<HomePage> {
       await FirebaseAuth.instance.signOut();
     }
     if (!context.mounted) return;
-    Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (context) => const LoginPage()), (route) => false);
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
-    final isAdmin = user?.email == 'admintoilet0012@gmail.com';
+    final isAdmin = checkIsAdmin(user);
     final isGuest = user == null;
 
     return Scaffold(
@@ -1180,15 +1259,16 @@ class _HomePageState extends State<HomePage> {
                   children: [
                     Container(
                       padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(color: _pink.withOpacity(0.15), shape: BoxShape.circle),
+                      decoration: BoxDecoration(color: _pink.withValues(alpha: 0.15), shape: BoxShape.circle),
                       child: const Icon(Icons.location_on_rounded, size: 50, color: _deepPink),
                     ),
                     const SizedBox(height: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.9), borderRadius: BorderRadius.circular(20),
-                        boxShadow: [BoxShadow(color: _pink.withOpacity(0.2), blurRadius: 10)],
+                        color: Colors.white.withValues(alpha: 0.9),
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: [BoxShadow(color: _pink.withValues(alpha: 0.2), blurRadius: 10)],
                       ),
                       child: const Text("เล็งตรงนี้เลย!", style: TextStyle(color: _deepPink, fontWeight: FontWeight.w700)),
                     ),
@@ -1199,7 +1279,9 @@ class _HomePageState extends State<HomePage> {
 
           if (!_isPinningMode)
             Positioned(
-              top: 0, left: 0, right: 0,
+              top: 0,
+              left: 0,
+              right: 0,
               child: Container(
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(colors: [_pink, _deepPink], begin: Alignment.centerLeft, end: Alignment.centerRight),
@@ -1217,7 +1299,7 @@ class _HomePageState extends State<HomePage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text("Ton ni", style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
-                              Text(isGuest ? "Guest" : (user?.displayName ?? "Anonymous"), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                              Text(isGuest ? "Guest" : (user.displayName ?? "Anonymous"), style: const TextStyle(color: Colors.white70, fontSize: 12)),
                             ],
                           ),
                         ),
@@ -1237,45 +1319,57 @@ class _HomePageState extends State<HomePage> {
           // ── ช่องค้นหา ──
           if (!_isPinningMode)
             Positioned(
-              top: 90 + MediaQuery.of(context).padding.top, left: 15, right: 15,
+              top: 90 + MediaQuery.of(context).padding.top,
+              left: 15,
+              right: 15,
               child: Container(
                 height: 50,
                 decoration: BoxDecoration(
-                  color: Colors.white, borderRadius: BorderRadius.circular(25),
-                  boxShadow: [BoxShadow(color: _pink.withOpacity(0.2), blurRadius: 12, offset: const Offset(0, 4))],
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(25),
+                  boxShadow: [BoxShadow(color: _pink.withValues(alpha: 0.2), blurRadius: 12, offset: const Offset(0, 4))],
                 ),
                 child: TextField(
-                  controller: _searchController, textInputAction: TextInputAction.search, onSubmitted: (_) => _searchPlace(),
+                  controller: _searchController,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => _searchPlace(),
                   decoration: InputDecoration(
-                    hintText: "ค้นหาสถานที่...", hintStyle: TextStyle(color: Colors.pink[200]), border: InputBorder.none,
+                    hintText: "ค้นหาสถานที่...",
+                    hintStyle: TextStyle(color: Colors.pink[200]),
+                    border: InputBorder.none,
                     contentPadding: const EdgeInsets.only(left: 20, top: 15),
                     suffixIcon: IconButton(
                       icon: const Icon(Icons.search_rounded, color: _pink),
-                      onPressed: () { _searchPlace(); FocusScope.of(context).unfocus(); },
+                      onPressed: () {
+                        _searchPlace();
+                        FocusScope.of(context).unfocus();
+                      },
                     ),
                   ),
                 ),
               ),
             ),
 
-          // 🚨 ── ตัวเลือกประเภทปักหมุดแนวนอน (Multi-select) ย้ายมาไว้ใต้ช่องค้นหา ──
+          // ── ตัวเลือกประเภทปักหมุดแนวนอน (Multi-select) กรองใน Memory ทันที ──
           if (!_isPinningMode)
             Positioned(
-              top: 155 + MediaQuery.of(context).padding.top, left: 15, right: 0,
+              top: 155 + MediaQuery.of(context).padding.top,
+              left: 15,
+              right: 0,
               child: SizedBox(
-                height: 36, // ปรับความสูงให้ดูเพรียวขึ้นนิดนึง
+                height: 36,
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 15),
                   child: Row(
                     children: _categories.map((category) {
                       bool isAll = category == 'ทั้งหมด';
-                      bool isSelected = isAll 
-                          ? _selectedFilters.length == 4 
+                      bool isSelected = isAll
+                          ? _selectedFilters.length == 4
                           : _selectedFilters.contains(category);
 
                       return Padding(
-                        padding: const EdgeInsets.only(right: 6.0), // ลดระยะห่างระหว่างปุ่มให้ชิดขึ้น
+                        padding: const EdgeInsets.only(right: 6.0),
                         child: GestureDetector(
                           onTap: () {
                             setState(() {
@@ -1293,11 +1387,11 @@ class _HomePageState extends State<HomePage> {
                                 }
                               }
                             });
-                            _listenToApprovedPoints();
+                            // อัปเดต Marker ใน Memory ทันทีโดยไม่ต้องสร้าง Listener ใหม่
+                            _updateMarkers();
                           },
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 200),
-                            // ลด Padding ซ้ายขวาในปุ่มลงจาก 16 เหลือ 10
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                             decoration: BoxDecoration(
                               color: isSelected ? const Color.fromARGB(255, 255, 255, 255) : Colors.white,
@@ -1308,18 +1402,20 @@ class _HomePageState extends State<HomePage> {
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: (isSelected ? const Color.fromARGB(255, 233, 30, 140).withOpacity(0.1) : const Color.fromARGB(255, 217, 252, 255)),
-                                  blurRadius: 4, offset: const Offset(0, 2),
+                                  color: (isSelected
+                                      ? const Color.fromARGB(255, 233, 30, 140).withValues(alpha: 0.1)
+                                      : const Color.fromARGB(255, 217, 252, 255)),
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 2),
                                 ),
                               ],
                             ),
                             child: Text(
                               category,
                               style: TextStyle(
-                                color: isSelected ? const Color.fromARGB(255, 255, 159, 242): const Color.fromARGB(255, 69, 195, 204),
-                                fontWeight: FontWeight.bold, 
-                                fontSize: 12, // ปรับขนาดฟอนต์ให้เล็กลงนิดนึงเพื่อให้พอดีจอ
-                                fontFamily: 'Kanit',
+                                color: isSelected ? const Color.fromARGB(255, 255, 159, 242) : const Color.fromARGB(255, 69, 195, 204),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
                               ),
                             ),
                           ),
@@ -1333,14 +1429,17 @@ class _HomePageState extends State<HomePage> {
 
           if (!_isPinningMode)
             Positioned(
-              bottom: 110, right: 10,
+              bottom: 110,
+              right: 10,
               child: GestureDetector(
                 onTap: _determinePosition,
                 child: Container(
-                  width: 44, height: 44,
+                  width: 44,
+                  height: 44,
                   decoration: BoxDecoration(
-                    color: Colors.white, shape: BoxShape.circle,
-                    boxShadow: [BoxShadow(color: _pink.withOpacity(0.25), blurRadius: 12, offset: const Offset(0, 4))],
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    boxShadow: [BoxShadow(color: _pink.withValues(alpha: 0.25), blurRadius: 12, offset: const Offset(0, 4))],
                   ),
                   child: const Icon(Icons.my_location_rounded, color: _pink, size: 22),
                 ),
@@ -1348,20 +1447,27 @@ class _HomePageState extends State<HomePage> {
             ),
 
           Positioned(
-            bottom: 30, left: 40, right: 40,
+            bottom: 30,
+            left: 40,
+            right: 40,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
                 if (_isPinningMode) ...[
                   _buildBottomActionBtn(
-                    label: "ยกเลิก", icon: Icons.close_rounded,
-                    color: Colors.pink!, bgColor: Colors.white,
+                    label: "ยกเลิก",
+                    icon: Icons.close_rounded,
+                    color: Colors.pink,
+                    bgColor: Colors.white,
                     onTap: () => setState(() => _isPinningMode = false),
                   ),
                   _buildBottomActionBtn(
-                    label: "เล็งตรงนี้!", icon: Icons.check_rounded,
-                    color: Colors.white, bgColor: _pink,
-                    onTap: () => _showAddToiletDialog(), isMain: true,
+                    label: "เล็งตรงนี้!",
+                    icon: Icons.check_rounded,
+                    color: Colors.white,
+                    bgColor: _pink,
+                    onTap: () => _showAddToiletDialog(),
+                    isMain: true,
                   ),
                 ] else ...[
                   _buildMenuButton(icon: Icons.layers_rounded, onPressed: _toggleMapType),
@@ -1378,14 +1484,28 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _buildBottomActionBtn({required String label, required IconData icon, required Color color, required Color bgColor, required VoidCallback onTap, bool isMain = false}) {
+  Widget _buildBottomActionBtn({
+    required String label,
+    required IconData icon,
+    required Color color,
+    required Color bgColor,
+    required VoidCallback onTap,
+    bool isMain = false,
+  }) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: isMain ? 28 : 20, vertical: 14),
         decoration: BoxDecoration(
-          color: bgColor, borderRadius: BorderRadius.circular(22),
-          boxShadow: [BoxShadow(color: (isMain ? _pink : Colors.grey).withOpacity(0.3), blurRadius: 14, offset: const Offset(0, 6))],
+          color: bgColor,
+          borderRadius: BorderRadius.circular(22),
+          boxShadow: [
+            BoxShadow(
+              color: (isMain ? _pink : Colors.grey).withValues(alpha: 0.3),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
+            ),
+          ],
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,

@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Flutter Application Test 1</string>
+	<string>Ton ni</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -13,7 +13,15 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>flutter_application_test_1</string>
+	<string>Ton ni</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>แอปพลิเคชันต้องการเข้าถึงตำแหน่งของคุณเพื่อค้นหาและแสดงสิ่งอำนวยความสะดวกใกล้เคียง</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>แอปพลิเคชันต้องการเข้าถึงตำแหน่งของคุณเพื่อนำทางและระบุพิกัดสิ่งอำนวยความสะดวก</string>
+	<key>NSCameraUsageDescription</key>
+	<string>แอปพลิเคชันต้องการเข้าถึงกล้องเพื่อถ่ายภาพสำหรับเพิ่มข้อมูลสิ่งอำนวยความสะดวก</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>แอปพลิเคชันต้องการเข้าถึงคลังรูปภาพเพื่อเลือกภาพสำหรับเพิ่มข้อมูลสิ่งอำนวยความสะดวก</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

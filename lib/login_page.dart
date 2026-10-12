@@ -1,10 +1,9 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'constants.dart';
 import 'register_page.dart';
 import 'home_page.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-
-bool _isObscure = true;
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -16,12 +15,32 @@ class LoginPage extends StatefulWidget {
 class _LoginPageState extends State<LoginPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  bool _isObscure = true;
 
   // ── สีธีมหลัก ──
   static const Color _pink = Color(0xFFE91E8C);
   static const Color _lightPink = Color(0xFFFCE4EC);
   static const Color _softPink = Color(0xFFF8BBD0);
   static const Color _deepPink = Color(0xFFC2185B);
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  void _showSnackBar(String msg, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: isError ? _deepPink : _pink,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        content: Text(msg, style: const TextStyle(color: Colors.white)),
+      ),
+    );
+  }
 
   Future<void> login() async {
     try {
@@ -31,40 +50,33 @@ class _LoginPageState extends State<LoginPage> {
       );
 
       final user = FirebaseAuth.instance.currentUser;
-      final isAdmin = user?.email == 'admintoilet0012@gmail.com';
+      final isAdmin = checkIsAdmin(user);
 
       if (user?.emailVerified == false && !isAdmin) {
-        
-        // ----------------------------------------------------
-        // แทรกโค้ดตรงนี้: สั่งส่งลิงก์ใหม่ก่อนที่จะเตะออก
         try {
           await user?.sendEmailVerification();
         } catch (e) {
-          print("ไม่สามารถส่งอีเมลซ้ำได้: $e");
+          debugPrint("ไม่สามารถส่งอีเมลซ้ำได้: $e");
         }
-        // ----------------------------------------------------
 
         // เตะออกจากระบบ
         await FirebaseAuth.instance.signOut();
 
-        // Best Practice: เช็คว่า Widget ยังอยู่บนหน้าจอก่อนจะใช้ BuildContext
         if (!mounted) return;
 
         showDialog(
           context: context,
           builder: (ctx) => AlertDialog(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
             title: const Text(
               "🔒 ยืนยันอีเมล",
               style: TextStyle(
                 fontWeight: FontWeight.w800,
-                color: Colors.pink, // หรือใช้ _deepPink ตามที่คุณกำหนดไว้
+                color: _deepPink,
                 fontSize: 18,
               ),
             ),
             content: Text(
-              // ปรับข้อความเพื่อบอกว่าเราเพิ่งส่งลิงก์ใหม่ไปให้
               "กรุณายืนยันอีเมลของคุณก่อนเข้าใช้งานค่ะ\nตรวจสอบลิงก์ยืนยันในกล่องจดหมายขยะ (Spam)\n\nหากไม่ยืนยันใน 3 วัน ลิงก์เก่าอาจหมดอายุ เราได้ส่งลิงก์ยืนยันไปใหม่อีกรอบแล้ว!",
               style: TextStyle(color: Colors.grey[700], height: 1.5),
             ),
@@ -77,39 +89,20 @@ class _LoginPageState extends State<LoginPage> {
             ],
           ),
         );
-        return; // สั่งหยุดทำงาน ไม่ให้มันไหลลงไปบรรทัดข้างล่าง
+        return;
       }
-      
-      // 🚨 --- เพิ่มโค้ดส่วนนี้เพื่อพาเข้าหน้า Home --- 🚨
-      if (!mounted) return;
 
-      // ถ้าผ่านด่านด้านบนมาได้ (คือเป็น Admin หรือยืนยันอีเมลแล้ว) ให้พาวาร์ปเข้าหน้า Home!
-      Navigator.pushReplacement(context,MaterialPageRoute(builder: (context) => const HomePage()),);
-      // -------------------------------------------------
-
+      // เมื่อล็อกอินสำเร็จ StreamBuilder ใน main.dart จะสลับหน้าไป HomePage อัตโนมัติ
     } on FirebaseAuthException catch (e) {
-      String message = "เกิดข้อผิดพลาด กรุณา login";
-      if (e.code == 'user-not-found') message = "ไม่พบอีเมลนี้ในระบบ";
-      else if (e.code == 'invalid-credential') message = "อีเมลหรือรหัสผ่านไม่ถูกต้อง";
-      
-      if (!mounted) return;
-      // โชว์ SnackBar แจ้งเตือน Error
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        backgroundColor: Colors.red,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        content: Text(message, style: const TextStyle(color: Colors.white)),
-      ));
-    }
-  }
+      String message = "เกิดข้อผิดพลาด กรุณาเข้าสู่ระบบใหม่อีกครั้ง";
+      if (e.code == 'user-not-found') {
+        message = "ไม่พบอีเมลนี้ในระบบ";
+      } else if (e.code == 'invalid-credential') {
+        message = "อีเมลหรือรหัสผ่านไม่ถูกต้อง";
+      }
 
-  void _showSnackBar(String msg, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      backgroundColor: isError ? _deepPink : _pink,
-      behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      content: Text(msg, style: const TextStyle(color: Colors.white)),
-    ));
+      _showSnackBar(message, isError: true);
+    }
   }
 
   void loginAsGuest() {
@@ -121,33 +114,18 @@ class _LoginPageState extends State<LoginPage> {
       await GoogleSignIn().signOut();
       final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
       if (googleUser == null) return;
-      
+
       final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
       final OAuthCredential credential = GoogleAuthProvider.credential(
         accessToken: googleAuth.accessToken,
         idToken: googleAuth.idToken,
       );
-      
-      // ล็อกอินเข้า Firebase สำเร็จ
+
+      // ล็อกอินเข้า Firebase สำเร็จ StreamBuilder ใน main.dart จะสลับหน้าเป็น HomePage อัตโนมัติ
       await FirebaseAuth.instance.signInWithCredential(credential);
-
-      // --- 🚨 สิ่งที่ต้องเพิ่มเข้าไปคือส่วนนี้ครับ 🚨 ---
-      // เช็คว่าหน้าจอยังเปิดอยู่ไหม (Best Practice)
-      if (!mounted) return; 
-
-      // สั่งให้เปลี่ยนหน้าไปที่ HomePage และลบหน้า Login ทิ้งไปเลยไม่ให้กด Back กลับมาได้
-      Navigator.pushReplacement(context,MaterialPageRoute(builder: (context) => const HomePage()),);
-      // ----------------------------------------------
-
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text("Google Error: ${e.toString()}"),
-          duration: const Duration(seconds: 5),
-          backgroundColor: Colors.red,
-        ),
-      );
-      print("Google Error: $e");
+      _showSnackBar("Google Error: ${e.toString()}", isError: true);
+      debugPrint("Google Error: $e");
     }
   }
 
@@ -182,7 +160,7 @@ class _LoginPageState extends State<LoginPage> {
                     borderRadius: BorderRadius.circular(35),
                     boxShadow: [
                       BoxShadow(
-                        color: _pink.withOpacity(0.4),
+                        color: _pink.withValues(alpha: 0.4),
                         blurRadius: 20,
                         offset: const Offset(0, 10),
                       ),
@@ -215,11 +193,11 @@ class _LoginPageState extends State<LoginPage> {
                 Container(
                   padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.9),
+                    color: Colors.white.withValues(alpha: 0.9),
                     borderRadius: BorderRadius.circular(28),
                     boxShadow: [
                       BoxShadow(
-                        color: _softPink.withOpacity(0.6),
+                        color: _softPink.withValues(alpha: 0.6),
                         blurRadius: 30,
                         offset: const Offset(0, 10),
                       ),
@@ -323,10 +301,10 @@ class _LoginPageState extends State<LoginPage> {
         labelStyle: TextStyle(color: Colors.pink[300]),
         prefixIcon: Icon(icon, color: _pink),
         filled: true,
-        fillColor: _lightPink.withOpacity(0.4),
+        fillColor: _lightPink.withValues(alpha: 0.4),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: _softPink, width: 1.5),
+          borderSide: const BorderSide(color: _softPink, width: 1.5),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
@@ -359,7 +337,7 @@ class _LoginPageState extends State<LoginPage> {
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
-              color: _pink.withOpacity(0.45),
+              color: _pink.withValues(alpha: 0.45),
               blurRadius: 15,
               offset: const Offset(0, 6),
             ),
@@ -401,9 +379,9 @@ class _LoginPageState extends State<LoginPage> {
           ),
         ),
         style: OutlinedButton.styleFrom(
-          side: BorderSide(color: _softPink, width: 1.5),
+          side: const BorderSide(color: _softPink, width: 1.5),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          backgroundColor: Colors.white.withOpacity(0.85),
+          backgroundColor: Colors.white.withValues(alpha: 0.85),
         ),
       ),
     );

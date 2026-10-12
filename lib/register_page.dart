@@ -1,8 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-bool _isObscure = true;
-
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
 
@@ -14,6 +12,7 @@ class _RegisterPageState extends State<RegisterPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+  bool _isObscure = true;
 
   // ── สีธีมหลัก ──
   static const Color _pink = Color(0xFFE91E8C);
@@ -21,13 +20,24 @@ class _RegisterPageState extends State<RegisterPage> {
   static const Color _softPink = Color(0xFFF8BBD0);
   static const Color _deepPink = Color(0xFFC2185B);
 
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    _confirmPasswordController.dispose();
+    super.dispose();
+  }
+
   void _showSnackBar(String msg, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      backgroundColor: isError ? _deepPink : _pink,
-      behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      content: Text(msg, style: const TextStyle(color: Colors.white)),
-    ));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: isError ? _deepPink : _pink,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        content: Text(msg, style: const TextStyle(color: Colors.white)),
+      ),
+    );
   }
 
   Future<void> register() async {
@@ -52,14 +62,19 @@ class _RegisterPageState extends State<RegisterPage> {
       );
       await FirebaseAuth.instance.currentUser?.sendEmailVerification();
       await FirebaseAuth.instance.signOut();
+
+      if (!mounted) return;
       _showSnackBar(
         "สมัครสำเร็จ! 🎉 กรุณายืนยันตัวตนในอีเมล (ตรวจสอบกล่อง Spam ด้วยนะคะ)",
       );
       Navigator.pop(context);
     } on FirebaseAuthException catch (e) {
       String message = "เกิดข้อผิดพลาดในการสมัคร";
-      if (e.code == 'email-already-in-use') message = "อีเมลนี้มีผู้ใช้งานในระบบแล้ว";
-      else if (e.code == 'invalid-email') message = "รูปแบบอีเมลไม่ถูกต้อง";
+      if (e.code == 'email-already-in-use') {
+        message = "อีเมลนี้มีผู้ใช้งานในระบบแล้ว";
+      } else if (e.code == 'invalid-email') {
+        message = "รูปแบบอีเมลไม่ถูกต้อง";
+      }
       _showSnackBar(message, isError: true);
     }
   }
@@ -90,11 +105,11 @@ class _RegisterPageState extends State<RegisterPage> {
                         width: 42,
                         height: 42,
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.8),
+                          color: Colors.white.withValues(alpha: 0.8),
                           borderRadius: BorderRadius.circular(14),
                           boxShadow: [
                             BoxShadow(
-                              color: _softPink.withOpacity(0.5),
+                              color: _softPink.withValues(alpha: 0.5),
                               blurRadius: 10,
                               offset: const Offset(0, 4),
                             ),
@@ -138,7 +153,7 @@ class _RegisterPageState extends State<RegisterPage> {
                           borderRadius: BorderRadius.circular(28),
                           boxShadow: [
                             BoxShadow(
-                              color: _pink.withOpacity(0.35),
+                              color: _pink.withValues(alpha: 0.35),
                               blurRadius: 18,
                               offset: const Offset(0, 8),
                             ),
@@ -149,7 +164,7 @@ class _RegisterPageState extends State<RegisterPage> {
                       ),
                       const SizedBox(height: 18),
 
-                      Text(
+                      const Text(
                         "สร้างบัญชีใหม่",
                         style: TextStyle(
                           fontSize: 22,
@@ -169,11 +184,11 @@ class _RegisterPageState extends State<RegisterPage> {
                       Container(
                         padding: const EdgeInsets.all(24),
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.9),
+                          color: Colors.white.withValues(alpha: 0.9),
                           borderRadius: BorderRadius.circular(28),
                           boxShadow: [
                             BoxShadow(
-                              color: _softPink.withOpacity(0.5),
+                              color: _softPink.withValues(alpha: 0.5),
                               blurRadius: 30,
                               offset: const Offset(0, 10),
                             ),
@@ -252,10 +267,10 @@ class _RegisterPageState extends State<RegisterPage> {
         labelStyle: TextStyle(color: Colors.pink[300]),
         prefixIcon: Icon(icon, color: _pink),
         filled: true,
-        fillColor: _lightPink.withOpacity(0.4),
+        fillColor: _lightPink.withValues(alpha: 0.4),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: _softPink, width: 1.5),
+          borderSide: const BorderSide(color: _softPink, width: 1.5),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
@@ -290,7 +305,7 @@ class _RegisterPageState extends State<RegisterPage> {
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
-              color: _pink.withOpacity(0.45),
+              color: _pink.withValues(alpha: 0.45),
               blurRadius: 15,
               offset: const Offset(0, 6),
             ),

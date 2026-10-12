@@ -46,7 +46,7 @@ class _MockSearchBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(25),
         boxShadow: [
           BoxShadow(
-            color: _pink.withOpacity(0.2),
+            color: _pink.withValues(alpha: 0.2),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -201,7 +201,7 @@ class _TutorialDialog extends StatefulWidget {
   final String prefsKey; 
   final bool isGuest; 
   
-  const _TutorialDialog({super.key, required this.prefsKey, required this.isGuest});
+  const _TutorialDialog({required this.prefsKey, required this.isGuest});
 
   @override
   State<_TutorialDialog> createState() => _TutorialDialogState();
@@ -422,7 +422,7 @@ class _TutorialDialogState extends State<_TutorialDialog> {
                       borderRadius: BorderRadius.circular(14),
                       boxShadow: [
                         BoxShadow(
-                          color: _pink.withOpacity(0.4),
+                          color: _pink.withValues(alpha: 0.4),
                           blurRadius: 12,
                           offset: const Offset(0, 5),
                         ),
@@ -466,7 +466,7 @@ class _TutorialDialogState extends State<_TutorialDialog> {
         borderRadius: BorderRadius.circular(22),
         boxShadow: [
           BoxShadow(
-            color: (step.iconBg ?? _pink).withOpacity(0.35),
+            color: (step.iconBg ?? _pink).withValues(alpha: 0.35),
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),
